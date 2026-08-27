@@ -192,3 +192,13 @@ python crud_demo.py --no-pause
 
 Le script refuse de démarrer si `ZZZ` existe déjà et supprime le document créé
 lorsqu'une opération échoue.
+
+## Interface web
+
+Le dossier [`web`](web/) contient une interface React et Tailwind, une API
+FastAPI pour les quatre agrégations et un catalogue sémantique basé sur Atlas
+Vector Search. Les deux services disposent de leurs Dockerfiles et sont
+orchestrés par Docker Compose.
+
+Consultez [`web/README.md`](web/README.md) pour configurer la clé d'embedding,
+indexer `WDISeries.csv` et lancer l'application.
