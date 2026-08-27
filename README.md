@@ -72,7 +72,11 @@ L'import est relançable pour les mêmes `_id`, mais il ne supprime pas les docu
 │   └── modelisation.md    fiche de modélisation détaillée
 ├── scripts/               sauvegarde et restauration MongoDB
 ├── crud/                  configuration et opérations CRUD
+├── web/
+│   ├── backend/           API FastAPI et recherche sémantique
+│   └── frontend/          interface React, Vite et Tailwind
 ├── .env.example           variables attendues, sans secret
+├── docker-compose.yml     lancement de l'interface et de l'API
 ├── crud_demo.py            démonstration create, read, update, delete
 ├── notebook.ipynb         import, index, analyses et graphiques
 ├── requirements.txt       dépendances Python
@@ -200,5 +204,75 @@ FastAPI pour les quatre agrégations et un catalogue sémantique basé sur Atlas
 Vector Search. Les deux services disposent de leurs Dockerfiles et sont
 orchestrés par Docker Compose.
 
-Consultez [`web/README.md`](web/README.md) pour configurer la clé d'embedding,
-indexer `WDISeries.csv` et lancer l'application.
+Avant de lancer l'application, chargez les données avec le notebook et
+renseignez au minimum `MONGODB_URI` et `MONGODB_DATABASE` dans le fichier
+`.env` racine. L'interface attend les collections `countries`, `indicators` et
+`observations` créées par le notebook.
+
+Si `.env` n'existe pas encore :
+
+```bash
+cp .env.example .env
+```
+
+### Lancer avec Docker Compose
+
+Cette méthode demande Docker avec le plugin Compose. Depuis la racine du
+dépôt :
+
+```bash
+docker compose up --build
+```
+
+La première exécution construit les images et installe les dépendances. Ouvrez
+ensuite :
+
+- l'interface sur [http://localhost:8080](http://localhost:8080) ;
+- l'état de l'API sur
+  [http://localhost:8000/api/health](http://localhost:8000/api/health) ;
+- la documentation FastAPI sur
+  [http://localhost:8000/docs](http://localhost:8000/docs).
+
+Arrêtez les services avec `Ctrl+C`, puis supprimez les conteneurs :
+
+```bash
+docker compose down
+```
+
+### Activer la recherche sémantique
+
+Les quatre visualisations fonctionnent sans clé Voyage AI. La recherche
+sémantique demande en plus `VOYAGE_API_KEY` dans `.env` et le fichier
+`data/WDISeries.csv`. Indexez le catalogue avec :
+
+```bash
+docker compose run --rm backend \
+  python -m app.vector.index_catalog --csv /data/WDISeries.csv
+```
+
+La commande crée la collection et l'index Atlas Vector Search s'ils n'existent
+pas. Elle peut être relancée, les entrées inchangées ne sont pas recalculées.
+
+### Lancer sans Docker
+
+Le frontend demande Node.js `20.19.x`, ou Node.js `22.12` et les versions
+ultérieures. Dans un premier terminal, depuis la racine du dépôt, lancez
+l'API :
+
+```bash
+source .venv/bin/activate
+python -m pip install -r web/backend/requirements.txt
+python -m uvicorn app.main:app --reload --app-dir web/backend
+```
+
+Dans un second terminal, lancez le frontend :
+
+```bash
+cd web/frontend
+npm ci
+npm run dev
+```
+
+Ouvrez [http://localhost:5173](http://localhost:5173). En développement, Vite
+transmet les requêtes `/api` au backend sur le port `8000`. Arrêtez chaque
+processus avec `Ctrl+C`.
