@@ -92,7 +92,7 @@ erDiagram
 
 `countries` : `{"_id":"FRA","code":"FRA","name":"France","region":"Europe & Central Asia","incomeGroup":"High income"}`.
 
-`indicators` : `{"_id":"SP.DYN.LE00.IN","code":"SP.DYN.LE00.IN","name":"Life expectancy at birth, total (years)","unit":"Years","aggregationMethod":"Weighted average"}`.
+`indicators` : `{"_id":"SP.DYN.LE00.IN","code":"SP.DYN.LE00.IN","name":"Life expectancy at birth, total (years)","unit":"Years","aggregationMethod":"Weighted average"}`. Seuls les six indicateurs utilisés par les quatre analyses sont importés ; leur liste et sa justification sont dans [modelisation.md](modelisation.md).
 
 `observations` : `{"_id":"FRA-SP.DYN.LE00.IN","countryCode":"FRA","indicatorCode":"SP.DYN.LE00.IN","values":[{"year":2000,"value":79.05609756097562},{"year":2024,"value":82.98048780487807}]}`.
 
@@ -108,7 +108,7 @@ Les CSV sont encodés en UTF-8 avec un marqueur BOM. `WDISeries.csv` contient au
 | `countries` | `name` | `Short Name` |
 | `countries` | `region` | `Region` |
 | `countries` | `incomeGroup` | `Income Group` |
-| `indicators` | `_id`, `code` | `Series Code` de `WDISeries.csv` |
+| `indicators` | `_id`, `code` | `Series Code` de `WDISeries.csv`, seulement s'il fait partie des six codes du périmètre |
 | `indicators` | `name` | `Indicator Name` |
 | `indicators` | `unit` | `Unit of measure` |
 | `indicators` | `aggregationMethod` | `Aggregation method` |
@@ -117,7 +117,7 @@ Les CSV sont encodés en UTF-8 avec un marqueur BOM. `WDISeries.csv` contient au
 | `observations` | `indicatorCode` | `Indicator Code` |
 | `observations` | `values` | colonnes annuelles non vides, converties en `{year: int, value: nombre}` et triées par année croissante |
 
-Conserver dans `countries` uniquement les lignes dont `Region` n'est pas vide. Lors de la transformation de `WDICSV.csv`, conserver uniquement les lignes dont `Country Code` existe dans `countries` et dont `Indicator Code` existe dans `indicators`. Cela exclut les agrégats comme `WLD` et `AFE`, ainsi que `INX`, qui n'a pas de ligne dans `WDICountry.csv`.
+Conserver dans `countries` uniquement les lignes dont `Region` n'est pas vide. Lors de la transformation de `WDICSV.csv`, conserver uniquement les lignes dont `Country Code` existe dans `countries` et dont `Indicator Code` fait partie des six indicateurs retenus. Cela exclut les agrégats comme `WLD` et `AFE`, ainsi que `INX`, qui n'a pas de ligne dans `WDICountry.csv`.
 
 Une cellule annuelle vide ne produit aucun élément dans `values`. Ne pas la convertir en zéro ou en `null`. Ne pas créer de document `observations` si toutes les cellules annuelles de la ligne sont vides. Le couple `countryCode` et `indicatorCode` doit apparaître une seule fois. Le jeu fourni respecte déjà cette unicité.
 
@@ -130,7 +130,7 @@ MongoDB ne vérifie pas qu'un `countryCode` ou un `indicatorCode` existe dans un
 3. Importer `countries`, puis `indicators`, puis `observations`.
 4. Vérifier les nombres de documents, puis créer et mesurer les index décrits dans [index.md](index.md).
 
-Sur les fichiers présents dans `data/`, la transformation doit produire 217 pays, 1 498 indicateurs et 248 752 documents `observations` non vides. Ces nombres servent de contrôle pour cette version précise des CSV.
+Le notebook affiche le nombre de pays, d'indicateurs et de séries non vides produits avant l'import. Ces nombres servent de contrôle pour la version des CSV présente dans `data/` ; ils doivent correspondre aux documents attendus lors de l'import.
 
 Validation Atlas :
 
