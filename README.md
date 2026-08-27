@@ -1,10 +1,83 @@
-# Télécharger le dataset
+# World Data Explorer
 
-```
-https://datacatalogfiles.worldbank.org/ddh-published/0037712/DR0095335/WDI_CSV_2026_07_15.zip
+Ce projet charge un sous-ensemble des World Development Indicators de la Banque mondiale dans MongoDB Atlas. Le notebook analyse la mortalité des moins de cinq ans, la fracture numérique, la relation entre PIB et espérance de vie, et l'évolution de la part d'électricité renouvelable.
+
+## Prérequis
+
+- Python 3.10 ou plus récent ;
+- un compte MongoDB Atlas avec un cluster accessible ;
+- un utilisateur de base de données autorisé en lecture et écriture ;
+- l'adresse IP de la machine ajoutée à la liste d'accès réseau Atlas ;
+- `curl` et `unzip`, ou un outil équivalent pour récupérer les données.
+
+Les MongoDB Database Tools sont requis uniquement pour les opérations de sauvegarde et de restauration décrites plus bas.
+
+## Installation
+
+Depuis la racine du dépôt :
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
 
-Et extraire tous les fichiers dans le dossier `data`
+Sous Windows PowerShell, utilisez `.venv\Scripts\Activate.ps1` pour activer l'environnement.
+
+## Configuration MongoDB Atlas
+
+Copiez le fichier d'exemple, puis ouvrez `.env` :
+
+```bash
+cp .env.example .env
+```
+
+```dotenv
+MONGODB_URI=<URI de connexion fournie par MongoDB Atlas>
+MONGODB_DATABASE=world-data
+```
+
+`MONGODB_URI` reste uniquement dans `.env`. Ne placez jamais l'URI, le nom d'utilisateur ou le mot de passe dans le notebook, le README ou un fichier suivi par Git. Le notebook utilise `world-data` si `MONGODB_DATABASE` est absente.
+
+## Télécharger les données
+
+```bash
+curl -L "https://datacatalogfiles.worldbank.org/ddh-published/0037712/DR0095335/WDI_CSV_2026_07_15.zip" \
+  -o data/WDI_CSV_2026_07_15.zip
+unzip -o data/WDI_CSV_2026_07_15.zip -d data
+```
+
+Le notebook attend `data/WDICSV.csv`, `data/WDICountry.csv` et `data/WDISeries.csv`. Les CSV et l'archive ZIP restent locaux et sont ignorés par Git.
+
+## Charger les données et lancer les analyses
+
+```bash
+source .venv/bin/activate
+jupyter lab notebook.ipynb
+```
+
+Exécutez les cellules dans l'ordre. Les trois premières étapes chargent `.env` et testent la connexion, transforment les CSV en mémoire, puis importent `countries`, `indicators` et `observations` avec des upserts par `_id`. Les cellules suivantes créent les index, mesurent les plans d'exécution, lancent les quatre agrégations et produisent les graphiques.
+
+L'import est relançable pour les mêmes `_id`, mais il ne supprime pas les documents disparus du fichier source. Pour reproduire exactement un chargement, partez d'une base vide ou contrôlez les collections existantes avant l'import.
+
+## Structure du dépôt
+
+```text
+.
+├── data/                  fichiers WDI locaux, ignorés par Git
+├── docs/
+│   ├── agregation.md      pipelines et interprétation des analyses
+│   ├── index.md           index et mesures avec explain
+│   └── modelisation.md    fiche de modélisation détaillée
+├── scripts/               sauvegarde et restauration MongoDB
+├── crud/                  configuration et opérations CRUD
+├── .env.example           variables attendues, sans secret
+├── crud_demo.py            démonstration create, read, update, delete
+├── notebook.ipynb         import, index, analyses et graphiques
+├── requirements.txt       dépendances Python
+└── README.md
+```
 
 ## Documentation du projet
 
@@ -12,7 +85,7 @@ Et extraire tous les fichiers dans le dossier `data`
 - [Fiche de modélisation](docs/modelisation.md)
 - [Index MongoDB](docs/index.md)
 
-## Modélisation MongoDB justifiée
+## Schéma et fiche de modélisation
 
 La base ne charge que les six indicateurs nécessaires aux quatre analyses : `SH.DYN.MORT`, `IT.NET.USER.ZS`, `SP.POP.TOTL`, `NY.GDP.PCAP.CD`, `SP.DYN.LE00.IN` et `EG.ELC.RNEW.ZS`. Les agrégats de la Banque mondiale sans région (par exemple `WLD`) sont exclus.
 
@@ -23,12 +96,14 @@ erDiagram
 
     COUNTRIES {
       string _id PK "code pays, ex. FRA"
+      string code
       string name
       string region
       string incomeGroup
     }
     INDICATORS {
       string _id PK "code indicateur"
+      string code
       string name
       string unit
       string aggregationMethod
@@ -43,11 +118,77 @@ erDiagram
 
 | Relation | Cardinalité | Décision | Question qui a tranché | Coût / limite |
 |---|---|---|---|---|
-| `countries` → `observations` | 1 → 0..N | Référence par `countryCode`, égal à `countries._id`; les métadonnées pays restent normalisées dans `countries`. | Un pays est-il présent dans plusieurs séries et ses métadonnées peuvent-elles évoluer indépendamment ? Oui. | Les analyses qui ont besoin du nom, de la région ou du revenu font un `$lookup`. MongoDB ne garantit pas la référence : le notebook filtre les pays inconnus avant import. |
-| `indicators` → `observations` | 1 → 0..N | Référence par `indicatorCode`, égal à `indicators._id`; définition et unité centralisées dans `indicators`. | La même définition d’indicateur est-elle utilisée par beaucoup de pays ? Oui. | Un `$lookup` n’est requis que pour afficher ses métadonnées. Le chargement vérifie que le code fait partie des six indicateurs retenus. |
-| `observations` → `values` | 1 → 1..N, embarqué | Les valeurs annuelles d’un couple pays–indicateur sont regroupées dans le tableau `values`, trié par année. | Les analyses lisent-elles plusieurs années de la même série ensemble ? Oui : deux ou quatre années selon l’analyse. | Les filtres annuels utilisent `$unwind` et une modification réécrit le document. En échange, une série se lit en un document et reste loin de 16 Mo. |
-| Couple pays–indicateur | 1 → 1 document | `_id = countryCode + "-" + indicatorCode`, renforcé par l’index unique `{indicatorCode, countryCode}`. | Plusieurs séries peuvent-elles exister pour un même pays et indicateur ? Non. | L’index consomme de l’espace et ralentit légèrement les écritures, mais empêche les doublons qui fausseraient les agrégations. |
+| `countries` → `observations` | Un pays possède 0 à N observations. Une observation référence exactement un pays. | Référencer le pays par `observations.countryCode = countries._id`. Conserver son nom, sa région et son groupe de revenu dans `countries`. | Un pays apparaît-il dans plusieurs séries, et ses métadonnées doivent-elles pouvoir être corrigées à un seul endroit ? Oui. | Les analyses qui affichent les métadonnées du pays paient un `$lookup`. MongoDB n'impose aucune clé étrangère, donc la transformation rejette les codes pays inconnus avant l'import. |
+| `indicators` → `observations` | Un indicateur possède 0 à N observations. Une observation référence exactement un indicateur. | Référencer l'indicateur par `observations.indicatorCode = indicators._id`. Centraliser son nom, son unité et sa méthode d'agrégation dans `indicators`. | La même définition d'indicateur est-elle partagée par de nombreux pays ? Oui. | L'affichage des métadonnées de l'indicateur demande un `$lookup`. Le chargement doit vérifier lui-même que le code fait partie des six indicateurs autorisés. |
+| `observations` → `values` | Une observation embarque 1 à N valeurs. Une valeur annuelle appartient à une seule observation. | Embarquer les couples `{year, value}` dans la série et les trier par année croissante. | Les analyses lisent-elles plusieurs années d'une même série ensemble ? Oui, elles comparent deux ou quatre années. | Filtrer une année demande généralement `$unwind`, et modifier une mesure réécrit le document. En contrepartie, une série se lit en un document. Avec quelques dizaines d'années, sa taille reste très inférieure à la limite MongoDB de 16 Mo. |
+| Couple pays–indicateur | Un couple correspond à exactement un document `observations`. | Construire `_id` sous la forme `countryCode-indicatorCode` et ajouter l'index unique `{ indicatorCode: 1, countryCode: 1 }`. | Plusieurs séries distinctes peuvent-elles exister pour le même pays et le même indicateur ? Non. | L'index prend de l'espace et ajoute du travail à chaque écriture. Il empêche toutefois les doublons qui fausseraient les agrégations. |
 
-Ce modèle privilégie les lectures analytiques : les pipelines filtrent d’abord un indicateur, lisent les années utiles, puis joignent le pays. Il évite à la fois un document pays trop volumineux et un document par valeur annuelle, qui multiplierait les documents et les regroupements.
+Ce modèle suit les accès du notebook. Chaque pipeline filtre d'abord un indicateur, déplie les années utiles, puis joint les métadonnées pays. Embarquer toutes les séries dans un document pays créerait des documents larges et difficiles à mettre à jour. Créer un document par valeur annuelle multiplierait les documents et les regroupements nécessaires pour comparer les années.
 
 La fiche détaillée (règles de transformation, validateurs, exemples de documents et index) est disponible dans [docs/modelisation.md](docs/modelisation.md).
+
+## Sauvegarde et restauration MongoDB
+
+Le notebook et les scripts utilisent `MONGODB_URI` et `MONGODB_DATABASE` dans `.env`. Les scripts chargent ce fichier depuis la racine du projet, même s'ils sont lancés depuis un autre répertoire. La variable `ENV_FILE` permet d'utiliser un autre fichier. Bash source ce fichier, qui doit contenir uniquement des affectations shell simples.
+
+Installez les [MongoDB Database Tools](https://www.mongodb.com/docs/database-tools/installation/installation/) et autorisez l'adresse IP de la machine dans Atlas. Sur macOS avec Homebrew :
+
+```bash
+brew tap mongodb/brew
+brew install mongodb-database-tools
+mongodump --version
+mongorestore --version
+```
+
+Créez une archive gzip datée dans `backups/` :
+
+```bash
+./scripts/backup.sh
+```
+
+Un chemin passé en argument remplace le chemin généré. Le script refuse d'écraser une archive existante.
+
+Restaurez ensuite l'archive dans une base de contrôle distincte :
+
+```bash
+./scripts/restore.sh backups/world-data-YYYYMMDD_HHMMSS.archive.gz world-data-restore
+```
+
+Sans nom de destination, le script en génère un avec la date. Un nom fourni ne peut pas dépasser 38 caractères, limite appliquée par Atlas. `mongorestore` restaure les collections et leurs index avec `--drop`. Les collections déjà présentes dans la base cible sont donc remplacées. Le script refuse de cibler la base source. Pour demander explicitement cet écrasement :
+
+```bash
+./scripts/restore.sh /tmp/world-data.archive.gz world-data --allow-source-overwrite
+```
+
+Cette dernière commande détruit les collections existantes de `world-data` avant de les restaurer.
+
+Pour la vidéo, montrez la création de l'archive, la restauration dans `world-data-restore`, puis contrôlez les données dans Atlas. Les comptes attendus sont 217 documents dans `countries`, 6 dans `indicators` et 1 266 dans `observations`. Vérifiez aussi que les index du notebook apparaissent dans la base restaurée.
+
+## CRUD Python
+
+Le module [`crud`](crud/) contient la configuration MongoDB, les modèles et les
+opérations create, read, update et delete sur la collection `countries`.
+La suppression refuse de supprimer un pays encore référencé dans
+`observations`. Le script `crud_demo.py` utilise directement ce module.
+
+Renseignez `MONGODB_URI` et `MONGODB_DATABASE` dans `.env`, puis lancez :
+
+```bash
+python -m pip install -r requirements.txt
+python crud_demo.py
+```
+
+Le script utilise le code synthétique `ZZZ` et attend après chaque opération.
+Dans Atlas, ouvrez `world-data`, puis `countries`, et utilisez le filtre
+`{ "_id": "ZZZ" }`. Rafraîchissez la collection avant de continuer dans le
+terminal. Le document apparaît après create, change après update, puis disparaît
+après delete.
+
+Pour exécuter le parcours sans pause :
+
+```bash
+python crud_demo.py --no-pause
+```
+
+Le script refuse de démarrer si `ZZZ` existe déjà et supprime le document créé
+lorsqu'une opération échoue.
