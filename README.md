@@ -5,9 +5,7 @@ Ce projet charge un sous-ensemble des World Development Indicators de la Banque 
 ## Prérequis
 
 - Python 3.10 ou plus récent ;
-- un compte MongoDB Atlas avec un cluster accessible ;
-- un utilisateur de base de données autorisé en lecture et écriture ;
-- l'adresse IP de la machine ajoutée à la liste d'accès réseau Atlas ;
+- un compte MongoDB Atlas ;
 - `curl` et `unzip`, ou un outil équivalent pour récupérer les données.
 
 Les MongoDB Database Tools sont requis uniquement pour les opérations de sauvegarde et de restauration décrites plus bas.
@@ -27,18 +25,54 @@ Sous Windows PowerShell, utilisez `.venv\Scripts\Activate.ps1` pour activer l'en
 
 ## Configuration MongoDB Atlas
 
-Copiez le fichier d'exemple, puis ouvrez `.env` :
+### Créer le cluster
+
+1. Connectez-vous à [MongoDB Atlas](https://cloud.mongodb.com/) et créez un projet, ou ouvrez un projet existant.
+2. Dans la section **Database**, lancez la création d'un cluster.
+3. Choisissez l'offre gratuite, sélectionnez un fournisseur cloud et une région proche de votre machine, puis donnez un nom au cluster.
+4. Validez la création et attendez que le cluster soit disponible.
+
+### Créer l'utilisateur de la base
+
+1. Ouvrez **Security**, puis **Database Access**.
+2. Ajoutez un utilisateur avec l'authentification par mot de passe.
+3. Choisissez un nom d'utilisateur et générez un mot de passe. Conservez-les dans un gestionnaire de mots de passe.
+4. Attribuez à cet utilisateur le rôle **Read and write to any database**, puis validez.
+
+Cet utilisateur sert uniquement à la connexion à MongoDB. Ce n'est pas le compte utilisé pour se connecter au site Atlas.
+
+### Autoriser la connexion réseau
+
+1. Ouvrez **Security**, puis **Network Access**.
+2. Ajoutez l'adresse IP actuelle de votre machine.
+3. Attendez que la règle d'accès devienne active.
+
+N'utilisez pas `0.0.0.0/0` sauf pour un test temporaire. Cette règle autorise les connexions depuis n'importe quelle adresse IP.
+
+### Récupérer l'URI Atlas
+
+1. Revenez dans **Database**, ouvrez le menu de connexion du cluster, puis choisissez **Drivers**.
+2. Sélectionnez Python comme pilote et copiez la chaîne qui commence par `mongodb+srv://`.
+3. Remplacez `<username>` et `<password>` par les identifiants de l'utilisateur créé plus haut. Si le mot de passe contient un caractère réservé comme `@`, `:`, `/`, `?` ou `#`, encodez-le pour une URI ou générez un mot de passe qui n'en contient pas.
+
+L'URI obtenue ressemble à ceci :
+
+```text
+mongodb+srv://world-data-user:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority
+```
+
+Copiez ensuite le fichier d'exemple, puis ouvrez `.env` :
 
 ```bash
 cp .env.example .env
 ```
 
 ```dotenv
-MONGODB_URI=<URI de connexion fournie par MongoDB Atlas>
+MONGODB_URI="mongodb+srv://world-data-user:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority"
 MONGODB_DATABASE=world-data
 ```
 
-`MONGODB_URI` reste uniquement dans `.env`. Ne placez jamais l'URI, le nom d'utilisateur ou le mot de passe dans le notebook, le README ou un fichier suivi par Git. Le notebook utilise `world-data` si `MONGODB_DATABASE` est absente.
+Remplacez `<password>` et `<cluster>` par les valeurs fournies par Atlas. `MONGODB_URI` reste uniquement dans `.env`. Ne placez jamais l'URI réelle, le nom d'utilisateur ou le mot de passe dans le notebook, le README ou un fichier suivi par Git. Le notebook utilise `world-data` si `MONGODB_DATABASE` est absente.
 
 ## Télécharger les données
 
